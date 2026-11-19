@@ -53,9 +53,10 @@
 <div class="header-panel no-print">
     <div class="container text-center">
         <h2>Controle Vale do Paraíso - Combustível & Óleo</h2>
-        <div class="d-flex justify-content-center align-items-center gap-2 mt-2">
+        <div class="d-flex justify-content-center align-items-center gap-2 mt-2 flex-wrap">
             <label for="changeDate" class="mb-0">Data:</label>
             <input type="date" id="changeDate" class="form-control form-control-sm w-auto" onchange="changeSystemDate(this.value)">
+            <button type="button" class="btn btn-sm btn-warning fw-bold" onclick="openCorrectReportDate()"><i class="bi bi-calendar2-check"></i> CORRIGIR DATA DO RELATÓRIO</button>
         </div>
         <button class="btn btn-sm btn-light mt-3 fw-bold" onclick="showInstallInfo()">
             <i class="bi bi-phone"></i> COLOCAR NA TELA INICIAL DO CELULAR
@@ -245,6 +246,34 @@
             </div>
             <div class="modal-body">
                 <div class="list-group" id="historyList"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal para corrigir a data de um relatório de combustível -->
+<div class="modal fade" id="correctReportDateModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-warning">
+                <h5 class="modal-title"><i class="bi bi-calendar2-check"></i> Corrigir data do relatório</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <p>Isso move os lançamentos e as leituras das bombas da data errada para a data correta, sem apagar os dados.</p>
+                <div class="mb-3">
+                    <label for="reportDateFrom" class="form-label fw-bold">Data errada (origem)</label>
+                    <input type="date" class="form-control" id="reportDateFrom">
+                </div>
+                <div class="mb-2">
+                    <label for="reportDateTo" class="form-label fw-bold">Data correta (destino)</label>
+                    <input type="date" class="form-control" id="reportDateTo">
+                </div>
+                <div class="form-text">Se já houver lançamentos ou leituras de bomba na data de destino, a correção será bloqueada para evitar sobrescrever ou misturar relatórios.</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-warning fw-bold" onclick="correctReportDate()">MOVER RELATÓRIO</button>
             </div>
         </div>
     </div>
@@ -475,6 +504,60 @@
         today = newDate;
         refreshDayData();
         renderTable();
+    }
+
+    function openCorrectReportDate() {
+        const fromInput = document.getElementById('reportDateFrom');
+        const toInput = document.getElementById('reportDateTo');
+        fromInput.value = today;
+        toInput.value = '';
+        new bootstrap.Modal(document.getElementById('correctReportDateModal')).show();
+    }
+
+    function hasReportData(day) {
+        if (!day) return false;
+        const entries = Array.isArray(day.entries) && day.entries.length > 0;
+        const pumpValues = [day.diesel && day.diesel.s, day.diesel && day.diesel.e, day.arla && day.arla.s, day.arla && day.arla.e]
+            .some(value => Number(value) !== 0);
+        return entries || pumpValues;
+    }
+
+    function correctReportDate() {
+        const fromDate = document.getElementById('reportDateFrom').value;
+        const toDate = document.getElementById('reportDateTo').value;
+        if (!fromDate || !toDate) return alert('Informe a data errada e a data correta.');
+        if (fromDate === toDate) return alert('A data correta é igual à data de origem.');
+        const source = db.days[fromDate];
+        if (!hasReportData(source)) return alert('Não há lançamentos nem leituras de bomba salvos na data de origem.');
+        if (hasReportData(db.days[toDate])) return alert('Já há dados na data de destino. Escolha outra data para evitar sobrescrever ou misturar relatórios.');
+
+        if (!confirm(`Mover o relatório de ${fromDate.split('-').reverse().join('/')} para ${toDate.split('-').reverse().join('/')}? Os lançamentos e as leituras da bomba serão preservados.`)) return;
+
+        const affectedPlates = new Set((source.entries || []).map(entry => (entry.plate || '').trim().toUpperCase()).filter(Boolean));
+        db.days[toDate] = source;
+        delete db.days[fromDate];
+
+        // Recalcula a KM de referência das placas movimentadas pela ordem cronológica dos lançamentos.
+        affectedPlates.forEach(plate => {
+            let latestKM = null;
+            Object.keys(db.days).sort().forEach(date => {
+                const entries = (db.days[date] && db.days[date].entries) || [];
+                entries.forEach(entry => {
+                    if ((entry.plate || '').trim().toUpperCase() === plate && Number(entry.km) > 0) latestKM = Number(entry.km);
+                });
+            });
+            if (latestKM !== null) db.history[plate] = latestKM;
+            else delete db.history[plate];
+        });
+
+        today = toDate;
+        document.getElementById('changeDate').value = today;
+        save();
+        refreshDayData();
+        renderTable();
+        renderOilTable();
+        bootstrap.Modal.getInstance(document.getElementById('correctReportDateModal')).hide();
+        alert('Data corrigida. O relatório e seus dados foram movidos sem apagar os lançamentos.');
     }
 
     function updatePlateUI() {
