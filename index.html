@@ -189,9 +189,8 @@
                                 <input type="text" class="form-control" id="oil_plate" list="platesList" placeholder="Selecione a placa..." required>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label fw-bold" for="oil_km">KM da troca (em milhares)</label>
-                                <input type="number" class="form-control" id="oil_km" min="1" step="1" inputmode="numeric" placeholder="Ex.: 125 = 125.000 km" required>
-                                <div class="form-text">Digite o KM em milhares: 125 representa 125.000 km.</div>
+                                <label class="form-label fw-bold">KM da Troca</label>
+                                <input type="number" class="form-control" id="oil_km" required>
                             </div>
                             <div class="col-md-3">
                                 <button type="button" class="btn btn-oil w-100" onclick="registerOil(20000)">TROCA (20.000 KM)</button>
@@ -233,7 +232,7 @@
                     <tbody id="oilTableBody"></tbody>
                 </table>
                 <h5 class="section-title oil mt-4">Histórico de trocas de óleo</h5>
-                <p class="text-muted small">Cada troca fica registrada por veículo. Você pode corrigir o KM de um registro digitando o valor em milhares.</p>
+                <p class="text-muted small">Cada troca fica registrada por veículo. Você pode corrigir o KM de cada registro informando o valor completo em quilômetros.</p>
                 <div class="table-responsive">
                     <table class="table table-sm table-striped align-middle">
                         <thead class="table-secondary"><tr><th>Data</th><th>Placa</th><th>KM da troca (milhares)</th><th>Ação</th></tr></thead>
@@ -670,12 +669,8 @@
 
     function registerOil(interval) {
         const plate = document.getElementById('oil_plate').value.trim().toUpperCase();
-        const enteredThousands = Number(document.getElementById('oil_km').value);
-        if (!plate || !Number.isFinite(enteredThousands) || enteredThousands <= 0 || !Number.isInteger(enteredThousands)) {
-            return alert('Informe a placa e o KM da troca em milhares (ex.: 125 para 125.000 km).');
-        }
-        const km = enteredThousands * 1000;
-        if (!Number.isSafeInteger(km)) return alert('O KM informado é inválido.');
+        const km = Number(document.getElementById('oil_km').value);
+        if (!plate || !Number.isFinite(km) || km <= 0) return alert('Preencha placa e KM corretamente.');
 
         ensureOilChangeRecords();
         if (!db.oilIntervals) db.oilIntervals = {};
@@ -699,9 +694,9 @@
             .sort((a, b) => (Number(b.record.createdAt) || 0) - (Number(a.record.createdAt) || 0) || b.index - a.index);
         records.forEach(({ record, index }) => {
             const dateText = record.date ? record.date.split('-').reverse().join('/') : 'Anterior ao histórico';
-            const valueThousands = (Number(record.km) || 0) / 1000;
+            const recordedKM = Number(record.km) || 0;
             const row = document.createElement('tr');
-            row.innerHTML = `<td>${dateText}</td><td><strong>${record.plate}</strong></td><td><input type="number" class="form-control form-control-sm" id="oil_record_km_${index}" min="0.001" step="0.001" inputmode="decimal" value="${valueThousands}"></td><td><button type="button" class="btn btn-sm btn-outline-primary" onclick="saveOilChangeRecord(${index})">Salvar KM</button></td>`;
+            row.innerHTML = `<td>${dateText}</td><td><strong>${record.plate}</strong></td><td><input type="number" class="form-control form-control-sm" id="oil_record_km_${index}" value="${recordedKM}"></td><td><button type="button" class="btn btn-sm btn-outline-primary" onclick="saveOilChangeRecord(${index})">Salvar KM</button></td>`;
             body.appendChild(row);
         });
         if (!records.length) body.innerHTML = '<tr><td colspan="4" class="text-muted text-center">Nenhuma troca registrada.</td></tr>';
@@ -709,9 +704,8 @@
 
     function saveOilChangeRecord(index) {
         const record = db.oilChangeRecords[index];
-        const enteredThousands = Number(document.getElementById(`oil_record_km_${index}`).value);
-        if (!record || !Number.isFinite(enteredThousands) || enteredThousands <= 0) return alert('Informe um KM válido em milhares.');
-        const km = Math.round(enteredThousands * 1000);
+        const km = Number(document.getElementById(`oil_record_km_${index}`).value);
+        if (!record || !Number.isFinite(km) || km <= 0) return alert('Informe um KM válido.');
         record.km = km;
         const latest = db.oilChangeRecords.filter(item => item.plate === record.plate)
             .reduce((a, b) => (Number(b.createdAt) || 0) >= (Number(a.createdAt) || 0) ? b : a, record);
