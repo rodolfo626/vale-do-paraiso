@@ -192,6 +192,14 @@
                                 <label class="form-label fw-bold">KM da Troca</label>
                                 <input type="number" class="form-control" id="oil_km" required>
                             </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold" for="oil_validity">Validade da troca (+KM)</label>
+                                <input type="number" class="form-control" id="oil_validity" min="1" step="1" inputmode="numeric" placeholder="Ex.: 25000">
+                                <div class="form-text">KM que podem ser rodados até a próxima troca.</div>
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <button type="button" class="btn btn-success w-100 fw-bold" onclick="registerOilCustom()">REGISTRAR COM VALIDADE INFORMADA</button>
+                            </div>
                             <div class="col-md-3">
                                 <button type="button" class="btn btn-oil w-100" onclick="registerOil(20000)">TROCA (20.000 KM)</button>
                             </div>
@@ -232,10 +240,10 @@
                     <tbody id="oilTableBody"></tbody>
                 </table>
                 <h5 class="section-title oil mt-4">Histórico de trocas de óleo</h5>
-                <p class="text-muted small">Cada troca fica registrada por veículo. Você pode corrigir o KM de cada registro informando o valor completo em quilômetros.</p>
+                <p class="text-muted small">Cada troca fica registrada por veículo. Registre a validade em KM completos e veja a próxima troca prevista. Você pode corrigir o KM e a validade de cada registro.</p>
                 <div class="table-responsive">
                     <table class="table table-sm table-striped align-middle">
-                        <thead class="table-secondary"><tr><th>Data</th><th>Placa</th><th>KM da troca (milhares)</th><th>Ação</th></tr></thead>
+                        <thead class="table-secondary"><tr><th>Data</th><th>Placa</th><th>KM da troca</th><th>Validade (+KM)</th><th>Próxima prevista</th><th>Ação</th></tr></thead>
                         <tbody id="oilHistoryBody"></tbody>
                     </table>
                 </div>
@@ -667,6 +675,14 @@
         });
     }
 
+    function registerOilCustom() {
+        const interval = Number(document.getElementById('oil_validity').value);
+        if (!Number.isFinite(interval) || interval <= 0 || !Number.isInteger(interval)) {
+            return alert('Informe a validade da troca em KM completos (ex.: 25000).');
+        }
+        registerOil(interval);
+    }
+
     function registerOil(interval) {
         const plate = document.getElementById('oil_plate').value.trim().toUpperCase();
         const km = Number(document.getElementById('oil_km').value);
@@ -695,27 +711,32 @@
         records.forEach(({ record, index }) => {
             const dateText = record.date ? record.date.split('-').reverse().join('/') : 'Anterior ao histórico';
             const recordedKM = Number(record.km) || 0;
+            const recordedInterval = Number(record.interval) || Number(db.oilIntervals && db.oilIntervals[record.plate]) || 20000;
+            const nextDue = recordedKM + recordedInterval;
             const row = document.createElement('tr');
-            row.innerHTML = `<td>${dateText}</td><td><strong>${record.plate}</strong></td><td><input type="number" class="form-control form-control-sm" id="oil_record_km_${index}" value="${recordedKM}"></td><td><button type="button" class="btn btn-sm btn-outline-primary" onclick="saveOilChangeRecord(${index})">Salvar KM</button></td>`;
+            row.innerHTML = `<td>${dateText}</td><td><strong>${record.plate}</strong></td><td><input type="number" class="form-control form-control-sm" id="oil_record_km_${index}" value="${recordedKM}"></td><td><input type="number" class="form-control form-control-sm" id="oil_record_interval_${index}" value="${recordedInterval}"></td><td>${nextDue.toLocaleString('pt-BR')} km</td><td><button type="button" class="btn btn-sm btn-outline-primary" onclick="saveOilChangeRecord(${index})">Salvar</button></td>`;
             body.appendChild(row);
         });
-        if (!records.length) body.innerHTML = '<tr><td colspan="4" class="text-muted text-center">Nenhuma troca registrada.</td></tr>';
+        if (!records.length) body.innerHTML = '<tr><td colspan="6" class="text-muted text-center">Nenhuma troca registrada.</td></tr>';
     }
 
     function saveOilChangeRecord(index) {
         const record = db.oilChangeRecords[index];
         const km = Number(document.getElementById(`oil_record_km_${index}`).value);
-        if (!record || !Number.isFinite(km) || km <= 0) return alert('Informe um KM válido.');
+        const interval = Number(document.getElementById(`oil_record_interval_${index}`).value);
+        if (!record || !Number.isFinite(km) || km <= 0 || !Number.isFinite(interval) || interval <= 0) return alert('Informe um KM da troca e uma validade (+KM) válidos.');
         record.km = km;
+        record.interval = interval;
         const latest = db.oilChangeRecords.filter(item => item.plate === record.plate)
             .reduce((a, b) => (Number(b.createdAt) || 0) >= (Number(a.createdAt) || 0) ? b : a, record);
         if (latest === record) {
             db.oilChanges[record.plate] = km;
-            if (record.interval && db.oilIntervals) db.oilIntervals[record.plate] = record.interval;
+            if (!db.oilIntervals) db.oilIntervals = {};
+            db.oilIntervals[record.plate] = interval;
         }
         save();
         renderOilTable();
-        alert(`KM da troca atualizado para ${km.toLocaleString('pt-BR')}.`);
+        alert(`Troca atualizada. Próxima prevista aos ${ (km + interval).toLocaleString('pt-BR') } km.`);
     }
 
     function renderOilTable() {
